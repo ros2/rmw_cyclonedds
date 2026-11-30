@@ -2,8 +2,8 @@
 Changelog for package rmw_cyclonedds_cpp
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+4.2.3 (2026-11-30)
+------------------
 * Initialize ArrayValueType::m_is_self_contained (`#646 <https://github.com/ros2/rmw_cyclonedds/issues/646>`_)
 * Make rmw_send_response take a const response (`#640 <https://github.com/ros2/rmw_cyclonedds/issues/640>`_)
 * Add local endpoints to the graph cache synchronously (`#626 <https://github.com/ros2/rmw_cyclonedds/issues/626>`_)
