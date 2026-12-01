@@ -419,6 +419,9 @@ struct CddsWaitset
 
   std::mutex lock;
   bool inuse;
+  /* entities attached to waitseth by the last rebuild of the cache below; these are detached
+     by handle because the cached pointers may be dangling, see clean_waitset_caches */
+  std::vector<dds_entity_t> attached;
   std::vector<CddsSubscription *> subs;
   std::vector<CddsGuardCondition *> gcs;
   std::vector<CddsClient *> cls;
@@ -4480,24 +4483,12 @@ static bool require_reattach(
 
 static void waitset_detach(CddsWaitset * ws)
 {
-  for (auto && x : ws->subs) {
-    dds_waitset_detach(ws->waitseth, x->rdcondh);
+  /* Detaching an entity that has since been deleted fails harmlessly: deleting it already
+     detached it from the waitset */
+  for (auto && h : ws->attached) {
+    dds_waitset_detach(ws->waitseth, h);
   }
-  for (auto && x : ws->gcs) {
-    dds_waitset_detach(ws->waitseth, x->gcondh);
-  }
-  for (auto && x : ws->srvs) {
-    dds_waitset_detach(ws->waitseth, x->service.sub->rdcondh);
-  }
-  for (auto && x : ws->cls) {
-    dds_waitset_detach(ws->waitseth, x->client.sub->rdcondh);
-  }
-  std::unordered_set<dds_entity_t> event_entities;
-  for (auto && x : ws->evs) {
-    if (event_entities.insert(x.enth).second) {
-      dds_waitset_detach(ws->waitseth, x.enth);
-    }
-  }
+  ws->attached.resize(0);
   ws->subs.resize(0);
   ws->gcs.resize(0);
   ws->srvs.resize(0);
@@ -4511,7 +4502,12 @@ static void clean_waitset_caches()
   /* Called whenever a subscriber, guard condition, service or client is deleted (as these may
      have been cached in a waitset), and drops all cached entities from all waitsets (just to keep
      life simple). I'm assuming one is not allowed to delete an entity while it is still being
-     used ... */
+     used ...
+
+     A waitset that is in use by rmw_wait is skipped. Its cache may still contain the entity
+     being deleted, if the previous call used it but the current one does not, and the current
+     call then detaches it after it may have been freed. That is why waitset_detach only uses
+     the cached handles. */
   std::lock_guard<std::mutex> lock(gcdds().lock);
   for (auto && ws : gcdds().waitsets) {
     std::lock_guard<std::mutex> wslock(ws->lock);
@@ -4627,6 +4623,7 @@ extern "C" rmw_ret_t rmw_wait(
       for (size_t i = 0; i < subs->subscriber_count; i++) {
         auto x = static_cast<CddsSubscription *>(subs->subscribers[i]);
         ws->subs.push_back(x);
+        ws->attached.push_back(x->rdcondh);
         dds_waitset_attach(ws->waitseth, x->rdcondh, nelems++);
       }
     }
@@ -4638,6 +4635,7 @@ extern "C" rmw_ret_t rmw_wait(
       for (size_t i = 0; i < gcs->guard_condition_count; i++) {
         auto x = static_cast<CddsGuardCondition *>(gcs->guard_conditions[i]);
         ws->gcs.push_back(x);
+        ws->attached.push_back(x->gcondh);
         dds_waitset_attach(ws->waitseth, x->gcondh, nelems++);
       }
     }
@@ -4649,6 +4647,7 @@ extern "C" rmw_ret_t rmw_wait(
       for (size_t i = 0; i < srvs->service_count; i++) {
         auto x = static_cast<CddsService *>(srvs->services[i]);
         ws->srvs.push_back(x);
+        ws->attached.push_back(x->service.sub->rdcondh);
         dds_waitset_attach(ws->waitseth, x->service.sub->rdcondh, nelems++);
       }
     }
@@ -4660,6 +4659,7 @@ extern "C" rmw_ret_t rmw_wait(
       for (size_t i = 0; i < cls->client_count; i++) {
         auto x = static_cast<CddsClient *>(cls->clients[i]);
         ws->cls.push_back(x);
+        ws->attached.push_back(x->client.sub->rdcondh);
         dds_waitset_attach(ws->waitseth, x->client.sub->rdcondh, nelems++);
       }
     }
@@ -4670,9 +4670,14 @@ extern "C" rmw_ret_t rmw_wait(
       std::unordered_set<dds_entity_t> event_entities;
       rmw_ret_t ret_code = gather_event_entities(evs, event_entities);
       if (ret_code != RMW_RET_OK) {
+        // drop the partially built cache and release the waitset
+        waitset_detach(ws);
+        std::lock_guard<std::mutex> lock(ws->lock);
+        ws->inuse = false;
         return ret_code;
       }
       for (auto e : event_entities) {
+        ws->attached.push_back(e);
         dds_waitset_attach(ws->waitseth, e, nelems);
         nelems++;
       }
