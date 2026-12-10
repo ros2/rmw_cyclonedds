@@ -2,8 +2,8 @@
 Changelog for package rmw_cyclonedds_cpp
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+4.1.7 (2026-12-09)
+------------------
 * Detach event entities when the waitset is rebuilt (`#621 <https://github.com/ros2/rmw_cyclonedds/issues/621>`_) (`#630 <https://github.com/ros2/rmw_cyclonedds/issues/630>`_)
   (cherry picked from commit 8750912fcde328b1c51faedd95bad6c97fd82444)
   Co-authored-by: Maurice Alexander Purnawan <mauricepurnawan@gmail.com>
