@@ -2,6 +2,17 @@
 Changelog for package rmw_cyclonedds_cpp
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Detach event entities when the waitset is rebuilt (`#621 <https://github.com/ros2/rmw_cyclonedds/issues/621>`_) (`#630 <https://github.com/ros2/rmw_cyclonedds/issues/630>`_)
+  (cherry picked from commit 8750912fcde328b1c51faedd95bad6c97fd82444)
+  Co-authored-by: Maurice Alexander Purnawan <mauricepurnawan@gmail.com>
+  Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+* Fix KEEP_ALL history handling in subscription callback (`#584 <https://github.com/ros2/rmw_cyclonedds/issues/584>`_) (`#635 <https://github.com/ros2/rmw_cyclonedds/issues/635>`_)
+  (cherry picked from commit 6b51c41d60fdbf87af6f490f322b1a5baa7bf1f3)
+  Co-authored-by: Tony Najjar <tony.najjar.1997@gmail.com>
+* Contributors: mergify[bot]
+
 4.1.6 (2026-11-03)
 ------------------
 * Avoid consuming matched events in count queries (`#607 <https://github.com/ros2/rmw_cyclonedds/issues/607>`_) (`#611 <https://github.com/ros2/rmw_cyclonedds/issues/611>`_)
