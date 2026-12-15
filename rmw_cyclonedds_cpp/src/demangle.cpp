@@ -37,7 +37,7 @@ const std::vector<std::string> _ros_prefixes =
 std::string
 _resolve_prefix(const std::string & name, const std::string & prefix)
 {
-  if (name.rfind(prefix, 0) == 0 && name.at(prefix.length()) == '/') {
+  if (name.rfind(prefix + "/", 0) == 0) {
     return name.substr(prefix.length());
   }
   return "";
@@ -48,7 +48,7 @@ std::string
 _strip_ros_prefix_if_exists(const std::string & topic_name)
 {
   for (const auto & prefix : _ros_prefixes) {
-    if (topic_name.rfind(prefix, 0) == 0 && topic_name.at(prefix.length()) == '/') {
+    if (topic_name.rfind(prefix + "/", 0) == 0) {
       return topic_name.substr(prefix.length());
     }
   }
@@ -66,7 +66,7 @@ _demangle_if_ros_topic(const std::string & topic_name)
 std::string
 _demangle_if_ros_type(const std::string & dds_type_string)
 {
-  if (dds_type_string[dds_type_string.size() - 1] != '_') {
+  if (dds_type_string.empty() || dds_type_string.back() != '_') {
     // not a ROS type
     return dds_type_string;
   }
