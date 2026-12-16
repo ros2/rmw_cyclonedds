@@ -20,6 +20,7 @@
 #include "rcpputils/find_and_replace.hpp"
 #include "rcutils/logging_macros.h"
 #include "rcutils/types.h"
+#include "rmw/validate_full_topic_name.h"
 #include "namespace_prefix.hpp"
 #include "demangle.hpp"
 
@@ -33,11 +34,26 @@ const std::vector<std::string> _ros_prefixes =
 {ROS_TOPIC_PREFIX, ROS_SERVICE_REQUESTER_PREFIX, ROS_SERVICE_RESPONSE_PREFIX};
 }  // extern "C"
 
+/// Return true if `name` is a fully qualified ROS topic or service name.
+/**
+ * Any DDS application can create a topic whose name starts with a ROS prefix,
+ * so a name is only taken as a ROS name if rcl would accept it.
+ */
+static bool
+_is_valid_ros_name(const std::string & name)
+{
+  // Start from an error, so that only the validator can report a valid name
+  int validation_result = RMW_TOPIC_INVALID_IS_EMPTY_STRING;
+  rmw_ret_t ret = rmw_validate_full_topic_name_with_size(
+    name.c_str(), name.size(), &validation_result, nullptr);
+  return RMW_RET_OK == ret && RMW_TOPIC_VALID == validation_result;
+}
+
 /// Returns `name` stripped of `prefix`.
 std::string
 _resolve_prefix(const std::string & name, const std::string & prefix)
 {
-  if (name.rfind(prefix, 0) == 0 && name.at(prefix.length()) == '/') {
+  if (name.rfind(prefix + "/", 0) == 0) {
     return name.substr(prefix.length());
   }
   return "";
@@ -48,8 +64,9 @@ std::string
 _strip_ros_prefix_if_exists(const std::string & topic_name)
 {
   for (const auto & prefix : _ros_prefixes) {
-    if (topic_name.rfind(prefix, 0) == 0 && topic_name.at(prefix.length()) == '/') {
-      return topic_name.substr(prefix.length());
+    std::string stripped = _resolve_prefix(topic_name, prefix);
+    if (_is_valid_ros_name(stripped)) {
+      return stripped;
     }
   }
   return topic_name;
@@ -66,7 +83,7 @@ _demangle_if_ros_topic(const std::string & topic_name)
 std::string
 _demangle_if_ros_type(const std::string & dds_type_string)
 {
-  if (dds_type_string[dds_type_string.size() - 1] != '_') {
+  if (dds_type_string.empty() || dds_type_string.back() != '_') {
     // not a ROS type
     return dds_type_string;
   }
@@ -89,7 +106,11 @@ _demangle_if_ros_type(const std::string & dds_type_string)
 std::string
 _demangle_ros_topic_from_topic(const std::string & topic_name)
 {
-  return _resolve_prefix(topic_name, ros_topic_prefix);
+  std::string ros_topic_name = _resolve_prefix(topic_name, ros_topic_prefix);
+  if (!_is_valid_ros_name(ros_topic_name)) {
+    return "";
+  }
+  return ros_topic_name;
 }
 
 /// Return the service name for a given topic if it is part of one, else "".
@@ -118,7 +139,11 @@ _demangle_service_from_topic(
       ", report this: '%s'", topic_name.c_str());
     return "";
   }
-  return service_name.substr(0, suffix_position);
+  service_name.resize(suffix_position);
+  if (!_is_valid_ros_name(service_name)) {
+    return "";
+  }
+  return service_name;
 }
 
 std::string
