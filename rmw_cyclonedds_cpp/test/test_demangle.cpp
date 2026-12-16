@@ -15,6 +15,9 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <vector>
+
+#include "rmw/validate_full_topic_name.h"
 
 #include "demangle.hpp"
 
@@ -31,17 +34,44 @@ TEST(TestDemangle, bare_prefix_is_not_a_ros_name)
   }
 }
 
+// A name that starts with a ROS prefix is only a ROS name if rcl would accept it.
+TEST(TestDemangle, invalid_ros_name_is_not_a_ros_name)
+{
+  const std::string too_long = "/" + std::string(RMW_TOPIC_MAX_NAME_LENGTH, 'a');
+  const std::vector<std::string> names = {
+    "/", "//a", "/a/", "/a//b", "/1a", "/a/1b", "/a-b", "/a b", "/~", "/{a}", too_long,
+    std::string("/a\0b", 4)};
+  for (const std::string & name : names) {
+    EXPECT_EQ("rt" + name, _demangle_if_ros_topic("rt" + name)) << name;
+    EXPECT_EQ("", _demangle_ros_topic_from_topic("rt" + name)) << name;
+    EXPECT_EQ("", _demangle_service_from_topic("rq" + name + "Request")) << name;
+    EXPECT_EQ("", _demangle_service_from_topic("rr" + name + "Reply")) << name;
+    EXPECT_EQ("", _demangle_service_request_from_topic("rq" + name + "Request")) << name;
+    EXPECT_EQ("", _demangle_service_reply_from_topic("rr" + name + "Reply")) << name;
+  }
+  // The service name is checked without its suffix.
+  EXPECT_EQ("", _demangle_service_from_topic("rq/Request"));
+  EXPECT_EQ("", _demangle_service_from_topic("rr/a/Reply"));
+}
+
+TEST(TestDemangle, longest_valid_name)
+{
+  const std::string name = "/" + std::string(RMW_TOPIC_MAX_NAME_LENGTH - 1, 'a');
+  EXPECT_EQ(name, _demangle_ros_topic_from_topic("rt" + name));
+  EXPECT_EQ(name, _demangle_service_from_topic("rq" + name + "Request"));
+}
+
 TEST(TestDemangle, topic)
 {
   EXPECT_EQ("/chatter", _demangle_if_ros_topic("rt/chatter"));
-  EXPECT_EQ("/", _demangle_if_ros_topic("rt/"));
+  EXPECT_EQ("/_hidden/a_1/b", _demangle_if_ros_topic("rt/_hidden/a_1/b"));
   EXPECT_EQ("/srv", _demangle_if_ros_topic("rq/srv"));
   EXPECT_EQ("rtx/chatter", _demangle_if_ros_topic("rtx/chatter"));
   EXPECT_EQ("plain", _demangle_if_ros_topic("plain"));
   EXPECT_EQ("", _demangle_if_ros_topic(""));
 
   EXPECT_EQ("/chatter", _demangle_ros_topic_from_topic("rt/chatter"));
-  EXPECT_EQ("/", _demangle_ros_topic_from_topic("rt/"));
+  EXPECT_EQ("/ns/a/_action/feedback", _demangle_ros_topic_from_topic("rt/ns/a/_action/feedback"));
   EXPECT_EQ("", _demangle_ros_topic_from_topic("rtx/chatter"));
   EXPECT_EQ("", _demangle_ros_topic_from_topic("rq/srvRequest"));
   EXPECT_EQ("", _demangle_ros_topic_from_topic("plain"));

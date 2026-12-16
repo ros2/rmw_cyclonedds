@@ -139,7 +139,8 @@ if(BUILD_TESTING)
     target_link_libraries(test_demangle
       ament_cmake_ros_core::ament_ros_cxx_standard
       rcpputils::rcpputils
-      rcutils::rcutils)
+      rcutils::rcutils
+      rmw::rmw)
   endif()
 endif()
 
