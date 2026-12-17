@@ -130,6 +130,12 @@ register_rmw_implementation(
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_waitset_cache test/test_waitset_cache.cpp)
+  if(TARGET test_waitset_cache)
+    target_link_libraries(test_waitset_cache ${PROJECT_NAME} rcutils::rcutils rmw::rmw)
+  endif()
 endif()
 
 ament_package()
