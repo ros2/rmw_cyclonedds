@@ -13,10 +13,10 @@
 // limitations under the License.
 #include "serdata.hpp"
 
+#include <array>
 #include <cstring>
+#include <functional>
 #include <memory>
-#include <regex>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,8 +25,8 @@
 #include "cdds_version.hpp"
 
 #include "rmw/allocators.h"
-#include "Serialization.hpp"
-#include "TypeSupport2.hpp"
+#include "CdrSerializer.hpp"
+#include "TypeInfo.hpp"
 #include "bytewise.hpp"
 #if CDDS_VERSION == CDDS_VERSION_0_10
 #include "dds/ddsi/q_radmin.h"
@@ -70,6 +70,14 @@ void serdata_rmw::resize(size_t requested_size)
 
   // zero the very end. The caller isn't necessarily going to overwrite it.
   std::memset(byte_offset(m_data.get(), requested_size), '\0', n_pad_bytes);
+}
+
+void serdata_rmw::shrink(size_t actual_size)
+{
+  const size_t n_pad_bytes = (0 - actual_size) % 4;
+  assert(actual_size + n_pad_bytes <= m_size);
+  m_size = actual_size + n_pad_bytes;
+  std::memset(byte_offset(m_data.get(), actual_size), '\0', n_pad_bytes);
 }
 
 void serdata_rmw::set_key(size_t keysize, std::unique_ptr<byte[]> & key)
@@ -118,11 +126,12 @@ static void serdata_rmw_set_key_from_sample(serdata_rmw * d, const void * sample
 {
   auto * type = static_cast<const struct sertype_rmw *>(d->type);
   if (type_contains_keys(type)) {
-    const size_t keysize = type->cdr_writer->get_serialized_size(
+    const size_t max_keysize = type->serializer->get_serialized_size(
       sample,
       rmw_cyclonedds_cpp::SampleOrKey::Key);
-    auto key = std::make_unique<byte[]>(keysize);
-    type->cdr_writer->serialize(key.get(), sample, rmw_cyclonedds_cpp::SampleOrKey::Key);
+    auto key = std::make_unique<byte[]>(max_keysize);
+    const size_t keysize = type->serializer->serialize(
+      key.get(), max_keysize, sample, rmw_cyclonedds_cpp::SampleOrKey::Key);
     d->set_key(keysize, key);
   }
 }
@@ -132,9 +141,8 @@ static void serdata_rmw_set_key_from_ser(serdata_rmw * d)
   auto type = static_cast<const struct sertype_rmw *>(d->type);
   if (type_contains_keys(type)) {
     try {
-      std::vector<byte> key;
-      type->cdr_reader->extractkey(
-        key, d->data(), d->size(),
+      const std::vector<byte> key = type->serializer->extract_key(
+        d->data(), d->size(),
         (d->kind ==
         SDK_DATA) ? rmw_cyclonedds_cpp::SampleOrKey::Sample : rmw_cyclonedds_cpp::SampleOrKey::Key);
       d->set_key(key.size(), key.data());
@@ -147,16 +155,35 @@ static void serdata_rmw_set_key_from_ser(serdata_rmw * d)
 static void serdata_rmw_serialize_into(serdata_rmw * d, const void * sample)
 {
   auto type = static_cast<const struct sertype_rmw *>(d->type);
+  const auto cdrmode = (d->kind ==
+    SDK_DATA) ? rmw_cyclonedds_cpp::SampleOrKey::Sample : rmw_cyclonedds_cpp::SampleOrKey::Key;
+  const size_t max_size = type->serializer->get_serialized_size(sample, cdrmode);
+  d->resize(max_size);
+  d->shrink(type->serializer->serialize(d->data(), max_size, sample, cdrmode));
+}
+
+#if CDDS_VERSION > CDDS_VERSION_0_10 || defined DDS_HAS_SHM
+static void serdata_rmw_serialize_into_noexcept(serdata_rmw * d, const void * sample)
+{
   try {
-    const auto cdrmode = (d->kind ==
-      SDK_DATA) ? rmw_cyclonedds_cpp::SampleOrKey::Sample : rmw_cyclonedds_cpp::SampleOrKey::Key;
-    size_t sz = type->cdr_writer->get_serialized_size(sample, cdrmode);
-    d->resize(sz);
-    type->cdr_writer->serialize(d->data(), sample, cdrmode);
+    serdata_rmw_serialize_into(d, sample);
   } catch (std::exception & e) {
+    d->resize(0);
     RMW_SET_ERROR_MSG(e.what());
   }
 }
+#endif
+
+#if CDDS_VERSION > CDDS_VERSION_0_10
+std::array<unsigned char, 4> serdata_rmw_psmx_cdr_header(const struct dds_psmx_metadata * md)
+{
+  static_assert(sizeof(md->cdr_identifier) == 2 && sizeof(md->cdr_options) == 2);
+  std::array<unsigned char, 4> header;
+  std::memcpy(&header[0], &md->cdr_identifier, 2);
+  std::memcpy(&header[2], &md->cdr_options, 2);
+  return header;
+}
+#endif
 
 static void serdata_rmw_serialize_into_on_demand(serdata_rmw * d)
 {
@@ -166,10 +193,14 @@ static void serdata_rmw_serialize_into_on_demand(serdata_rmw * d)
     std::lock_guard<std::mutex> lock(type->serialize_lock);
     if (d->loan && d->data() == nullptr) {
       if (d->loan->metadata->sample_state == DDS_LOANED_SAMPLE_STATE_SERIALIZED_DATA) {
-        d->resize(d->loan->metadata->sample_size);
-        memcpy(d->data(), d->loan->sample_ptr, d->loan->metadata->sample_size);
+        const auto header = serdata_rmw_psmx_cdr_header(d->loan->metadata);
+        d->resize(header.size() + d->loan->metadata->sample_size);
+        memcpy(d->data(), header.data(), header.size());
+        memcpy(
+          byte_offset(d->data(), header.size()), d->loan->sample_ptr,
+          d->loan->metadata->sample_size);
       } else if (d->loan->metadata->sample_state == DDS_LOANED_SAMPLE_STATE_RAW_DATA) {
-        serdata_rmw_serialize_into(d, d->loan->sample_ptr);
+        serdata_rmw_serialize_into_noexcept(d, d->loan->sample_ptr);
       } else {
         RMW_SET_ERROR_MSG("Received iox chunk is uninitialized");
       }
@@ -186,7 +217,7 @@ static void serdata_rmw_serialize_into_on_demand(serdata_rmw * d)
         d->resize(iox_header->data_size);
         memcpy(d->data(), d->iox_chunk, iox_header->data_size);
       } else if (iox_header->shm_data_state == IOX_CHUNK_CONTAINS_RAW_DATA) {
-        serdata_rmw_serialize_into(d, d->iox_chunk);
+        serdata_rmw_serialize_into_noexcept(d, d->iox_chunk);
       } else {
         RMW_SET_ERROR_MSG("Received iox chunk is uninitialized");
       }
@@ -409,9 +440,22 @@ static struct ddsi_serdata * serdata_rmw_from_psmx(
     case DDS_LOANED_SAMPLE_STATE_SERIALIZED_DATA:
       // for simplicity we copy the serialized data into the heap so we can rely on
       // existing code for making a serdata_rmw
-      return serdata_rmw_from_serialized_message(
-        typecmn, kind, loaned_sample->sample_ptr,
-        md->sample_size);
+      {
+        // the encoding header is not part of the payload, but stored in the metadata
+        auto header = serdata_rmw_psmx_cdr_header(md);
+        ddsrt_iovec_t iov[2];
+        iov[0].iov_base = header.data();
+        iov[0].iov_len = static_cast<ddsrt_iov_len_t>(header.size());
+        iov[1].iov_base = loaned_sample->sample_ptr;
+        iov[1].iov_len = static_cast<ddsrt_iov_len_t>(md->sample_size);
+        struct ddsi_serdata * d =
+          serdata_rmw_from_ser_iov(typecmn, kind, 2, iov, header.size() + md->sample_size);
+        if (d != nullptr) {
+          d->statusinfo = md->statusinfo;
+          d->timestamp.v = md->timestamp;
+        }
+        return d;
+      }
     case DDS_LOANED_SAMPLE_STATE_RAW_KEY:
     case DDS_LOANED_SAMPLE_STATE_RAW_DATA:
       try {
@@ -483,10 +527,10 @@ static bool serdata_rmw_to_sample_impl(
   try {
     if (d->type != nullptr) {
       serdata_rmw_serialize_into_on_demand(const_cast<serdata_rmw *>(d));
-      type->cdr_reader->deserialize(sample, d->data(), d->size(), cdrmode);
+      type->serializer->deserialize(sample, d->data(), d->size(), cdrmode);
     } else {
       assert(d->kind == SDK_KEY);
-      type->cdr_reader->deserialize(sample, d->key(), d->keysize(), cdrmode);
+      type->serializer->deserialize(sample, d->key(), d->keysize(), cdrmode);
     }
   } catch (std::exception & e) {
     RMW_SET_ERROR_MSG(e.what());
@@ -561,11 +605,11 @@ static size_t serdata_rmw_print(
     using rmw_cyclonedds_cpp::SampleOrKey;
     auto what = (d->kind == SDK_DATA) ? SampleOrKey::Sample : SampleOrKey::Key;
     if (d->type != nullptr) {
-      return init_len + type->cdr_reader->print(
+      return init_len + type->serializer->print(
         buf, bufsize, d->data(), d->size(),
         what);
     } else {
-      return init_len + type->cdr_reader->print(
+      return init_len + type->serializer->print(
         buf, bufsize, d->key(), d->keysize(),
         what);
     }
@@ -583,13 +627,15 @@ static void serdata_rmw_get_keyhash(
   std::memset(buf, 0, sizeof(*buf));
   if (type_contains_keys(d->type)) {
     std::vector<byte> key_be;
-    type->cdr_reader->extractkey_be(
-      key_be, d->key(), d->keysize(),
-      rmw_cyclonedds_cpp::SampleOrKey::Key);
+    try {
+      key_be = type->serializer->extract_key_be(
+        d->key(), d->keysize(), rmw_cyclonedds_cpp::SampleOrKey::Key);
+    } catch (std::exception & e) {
+      RMW_SET_ERROR_MSG(e.what());
+      return;
+    }
     assert(key_be.size() > 4);  // 4 bytes header and at least 1 byte key
-    if (type->cdr_writer->get_max_serialized_size(rmw_cyclonedds_cpp::SampleOrKey::Key) <= 20 &&
-      !force_md5)
-    {
+    if (type->serializer->get_max_serialized_key_size() <= 20 && !force_md5) {
       std::memcpy(buf, key_be.data() + 4, key_be.size() - 4);
     } else {
       ddsrt_md5_state_t md5st;
@@ -683,7 +729,7 @@ bool sertype_rmw_equal(
   if (a->is_request_header != b->is_request_header) {
     return false;
   }
-  if (a->message_type->type_generator() != b->message_type->type_generator()) {
+  if (a->type_info.generator != b->type_info.generator) {
     return false;
   }
   return true;
@@ -693,48 +739,27 @@ uint32_t sertype_rmw_hash(const struct ddsi_sertype * tpcmn)
 {
   auto tp = static_cast<const struct sertype_rmw *>(tpcmn);
   uint32_t h2 = static_cast<uint32_t>(std::hash<bool>{}(tp->is_request_header));
-  // FIXME: there's got to be an easier way
-  auto gen =
-    static_cast<std::underlying_type<decltype(tp->message_type->type_generator())>::type>(tp->
-    message_type->type_generator());
-  uint32_t h1 = static_cast<uint32_t>(std::hash<decltype(gen)>{}(gen));
+  uint32_t h1 = static_cast<uint32_t>(
+    std::hash<int>{}(static_cast<int>(tp->type_info.generator)));
   return h1 ^ h2;
 }
 
-static size_t sertype_get_serialized_size_impl(const struct ddsi_sertype * d, const void * sample)
+static rmw_cyclonedds_cpp::SampleOrKey sample_or_key(enum ddsi_serdata_kind kind)
 {
-  auto type = static_cast<const struct sertype_rmw *>(d);
-  size_t serialized_size = 0;
-  try {
-    // ROS 2 doesn't really support keys, so only data is handled
-    serialized_size = type->cdr_writer->get_serialized_size(
-      sample,
-      rmw_cyclonedds_cpp::SampleOrKey::Sample);
-  } catch (std::exception & e) {
-    RMW_SET_ERROR_MSG(e.what());
-  }
-
-  return serialized_size;
-}
-
-static bool sertype_serialize_into_impl(
-  const struct ddsi_sertype * d,
-  const void * sample,
-  void * dst_buffer)
-{
-  auto type = static_cast<const struct sertype_rmw *>(d);
-  try {
-    type->cdr_writer->serialize(dst_buffer, sample, rmw_cyclonedds_cpp::SampleOrKey::Sample);
-  } catch (std::exception & e) {
-    RMW_SET_ERROR_MSG(e.what());
-  }
-  return true;
+  return kind == SDK_KEY ?
+         rmw_cyclonedds_cpp::SampleOrKey::Key : rmw_cyclonedds_cpp::SampleOrKey::Sample;
 }
 
 #if CDDS_VERSION == CDDS_VERSION_0_10
 size_t sertype_get_serialized_size(const struct ddsi_sertype * d, const void * sample)
 {
-  return sertype_get_serialized_size_impl(d, sample);
+  auto type = static_cast<const struct sertype_rmw *>(d);
+  try {
+    return type->serializer->get_serialized_size(sample, sample_or_key(SDK_DATA));
+  } catch (std::exception & e) {
+    RMW_SET_ERROR_MSG(e.what());
+    return 0;
+  }
 }
 
 bool sertype_serialize_into(
@@ -743,10 +768,20 @@ bool sertype_serialize_into(
   void * dst_buffer,
   size_t dst_size)
 {
-  static_cast<void>(dst_size);
-  return sertype_serialize_into_impl(d, sample, dst_buffer);
+  auto type = static_cast<const struct sertype_rmw *>(d);
+  try {
+    const size_t size = type->serializer->serialize(
+      dst_buffer, dst_size, sample, sample_or_key(SDK_DATA));
+    std::memset(byte_offset(dst_buffer, size), 0, dst_size - size);
+    return true;
+  } catch (std::exception & e) {
+    RMW_SET_ERROR_MSG(e.what());
+    return false;
+  }
 }
 #else
+// Cyclone stores the encoding header separately from the payload, so neither the size nor the
+// data include it here.
 dds_return_t sertype_get_serialized_size(
   const struct ddsi_sertype * d,
   enum ddsi_serdata_kind sdkind,
@@ -754,14 +789,16 @@ dds_return_t sertype_get_serialized_size(
   size_t * size,
   uint16_t * enc_identifier)
 {
-  static_cast<void>(sdkind);
-  size_t serialized_size = sertype_get_serialized_size_impl(d, sample);
+  auto type = static_cast<const struct sertype_rmw *>(d);
+  try {
+    *size = type->serializer->get_serialized_size(sample, sample_or_key(sdkind)) -
+      rmw_cyclonedds_cpp::cdr_header_size;
+  } catch (std::exception & e) {
+    RMW_SET_ERROR_MSG(e.what());
+    return DDS_RETCODE_BAD_PARAMETER;
+  }
   // encoding identifier is always plain CDR for this serializer
   *enc_identifier = (native_endian() == endian::little) ? DDSI_RTPS_CDR_LE : DDSI_RTPS_CDR_BE;
-  // Cyclone's including or excluding the CDR encoding header in the various situations is
-  // painfully inconsistent ...
-  assert(serialized_size >= 4);
-  *size = serialized_size - 4;
   return DDS_RETCODE_OK;
 }
 
@@ -772,9 +809,17 @@ bool sertype_serialize_into(
   void * dst_buffer,
   size_t dst_size)
 {
-  static_cast<void>(sdkind);
-  static_cast<void>(dst_size);
-  return sertype_serialize_into_impl(d, sample, dst_buffer);
+  auto type = static_cast<const struct sertype_rmw *>(d);
+  try {
+    const size_t size = type->serializer->serialize(
+      dst_buffer, dst_size, sample, sample_or_key(sdkind), rmw_cyclonedds_cpp::CdrHeader::Omit);
+    // the size reported before is an upper bound
+    std::memset(byte_offset(dst_buffer, size), 0, dst_size - size);
+    return true;
+  } catch (std::exception & e) {
+    RMW_SET_ERROR_MSG(e.what());
+    return false;
+  }
 }
 #endif
 
@@ -849,15 +894,39 @@ static const struct ddsi_sertype_ops sertype_rmw_ops = {
   sertype_serialize_into
 };
 
+std::unique_ptr<const rmw_cyclonedds_cpp::CdrSerializer> make_cdr_serializer(
+  const rosidl_message_type_support_t * type_supports,
+  rmw_cyclonedds_cpp::SampleOrRequest variant)
+{
+#ifdef RMW_CYCLONEDDS_USE_LEGACY_SERIALIZER
+  return rmw_cyclonedds_cpp::make_legacy_cdr_serializer(type_supports, variant);
+#else
+  return rmw_cyclonedds_cpp::make_fastrtps_cdr_serializer(type_supports, variant);
+#endif
+}
+
 struct sertype_rmw * create_sertype(
   const std::string type_name,
   bool is_request_header,
-  std::unique_ptr<rmw_cyclonedds_cpp::StructValueType> message_type)
+  const rosidl_message_type_support_t * type_supports)
 {
-  struct sertype_rmw * st = new struct sertype_rmw;
-  const uint32_t sample_size = message_type->sizeof_type();
-  const bool is_self_contained = message_type->is_self_contained();
-  const bool is_keyed_type = message_type->has_keys();
+  auto st_owner = std::make_unique<struct sertype_rmw>();
+  try {
+    st_owner->type_info = rmw_cyclonedds_cpp::make_type_info(type_supports);
+    st_owner->serializer = make_cdr_serializer(
+      type_supports,
+      is_request_header ? rmw_cyclonedds_cpp::SampleOrRequest::Request :
+      rmw_cyclonedds_cpp::SampleOrRequest::Sample);
+  } catch (std::exception & e) {
+    RMW_SET_ERROR_MSG_WITH_FORMAT_STRING(
+      "failed to create serializer for type %s: %s", type_name.c_str(), e.what());
+    return nullptr;
+  }
+
+  struct sertype_rmw * st = st_owner.release();
+  const uint32_t sample_size = static_cast<uint32_t>(st->type_info.size_of);
+  const bool is_self_contained = st->type_info.is_self_contained;
+  const bool is_keyed_type = st->type_info.has_keys;
 #if CDDS_VERSION > CDDS_VERSION_0_10
   const uint32_t flags = 0;
   dds_data_type_properties_t props = 0;
@@ -891,12 +960,6 @@ struct sertype_rmw * create_sertype(
 #endif  // DDS_HAS_SHM
 #endif  // CDDS_VERSION > CDDS_VERSION_0_10
   st->is_request_header = is_request_header;
-  st->message_type = std::move(message_type);
-  const auto variant =
-    is_request_header ? rmw_cyclonedds_cpp::SampleOrRequest::Request :
-    rmw_cyclonedds_cpp::SampleOrRequest::Sample;
-  st->cdr_writer = rmw_cyclonedds_cpp::make_cdr_writer(st->message_type.get(), variant);
-  st->cdr_reader = rmw_cyclonedds_cpp::make_cdr_reader(st->message_type.get(), variant);
 
   return st;
 }

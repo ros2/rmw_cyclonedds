@@ -11,30 +11,17 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-#ifndef SERIALIZATION_HPP_
-#define SERIALIZATION_HPP_
+#ifndef LEGACY__SERIALIZATION_HPP_
+#define LEGACY__SERIALIZATION_HPP_
 
 #include <memory>
 #include <vector>
 
+#include "CdrSerializer.hpp"
 #include "TypeSupport2.hpp"
-#include "rosidl_runtime_c/service_type_support_struct.h"
-#include "serdata.hpp"
 
 namespace rmw_cyclonedds_cpp
 {
-enum class SampleOrKey
-{
-  Sample,
-  Key
-};
-
-enum class SampleOrRequest
-{
-  Sample,
-  Request
-};
-
 class BaseCDRWriter
 {
 public:
@@ -46,7 +33,9 @@ public:
   // includes 4 bytes encoding header, SIZE_MAX if unbounded
   virtual size_t get_max_serialized_size(SampleOrKey what) const = 0;
 
-  virtual void serialize(void * dest, const void * data, SampleOrKey what) const = 0;
+  // returns number of bytes written
+  virtual size_t serialize(
+    void * dest, const void * data, SampleOrKey what, CdrHeader header) const = 0;
   virtual ~BaseCDRWriter() = default;
 };
 
@@ -78,4 +67,4 @@ std::unique_ptr<BaseCDRReader> make_cdr_reader(
   SampleOrRequest variant);
 }  // namespace rmw_cyclonedds_cpp
 
-#endif  // SERIALIZATION_HPP_
+#endif  // LEGACY__SERIALIZATION_HPP_

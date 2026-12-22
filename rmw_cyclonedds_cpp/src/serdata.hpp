@@ -14,15 +14,20 @@
 #ifndef SERDATA_HPP_
 #define SERDATA_HPP_
 
+#include <array>
 #include <memory>
 #include <string>
 #include <mutex>
 
-#include "TypeSupport2.hpp"
+#include "CdrSerializer.hpp"
+#include "TypeInfo.hpp"
 #include "bytewise.hpp"
 #include "dds/dds.h"
 #include "dds/ddsi/ddsi_serdata.h"
 #include "cdds_version.hpp"
+#if CDDS_VERSION > CDDS_VERSION_0_10
+#include "dds/ddsc/dds_psmx.h"
+#endif
 
 #if CDDS_VERSION == CDDS_VERSION_0_10 && defined DDS_HAS_SHM
 extern "C" {
@@ -30,18 +35,11 @@ extern "C" {
 }
 #endif
 
-namespace rmw_cyclonedds_cpp
-{
-class BaseCDRWriter;
-class BaseCDRReader;
-}
-
 struct sertype_rmw : ddsi_sertype
 {
   bool is_request_header;
-  std::unique_ptr<rmw_cyclonedds_cpp::StructValueType> message_type;
-  std::unique_ptr<const rmw_cyclonedds_cpp::BaseCDRWriter> cdr_writer;
-  std::unique_ptr<const rmw_cyclonedds_cpp::BaseCDRReader> cdr_reader;
+  rmw_cyclonedds_cpp::TypeInfo type_info;
+  std::unique_ptr<const rmw_cyclonedds_cpp::CdrSerializer> serializer;
   bool is_fixed;
   std::mutex serialize_lock;
 #if DDS_HAS_TYPELIB
@@ -63,6 +61,8 @@ protected:
 public:
   serdata_rmw(const ddsi_sertype * type, ddsi_serdata_kind kind);
   void resize(size_t requested_size);
+  /// Reduce the size after writing less data than requested, keeps the contents
+  void shrink(size_t actual_size);
   size_t size() const {return m_size;}
   void * data() const {return m_data.get();}
   size_t keysize() const {return m_keysize;}
@@ -71,27 +71,29 @@ public:
   void set_key(size_t size, const void * key);
 };
 
-typedef struct cdds_request_header
-{
-  uint64_t guid;
-  int64_t seq;
-} cdds_request_header_t;
+/// Create the serializer selected at build time
+/**
+ * Throws an exception derived from std::exception if the required type support is missing.
+ */
+std::unique_ptr<const rmw_cyclonedds_cpp::CdrSerializer> make_cdr_serializer(
+  const rosidl_message_type_support_t * type_supports,
+  rmw_cyclonedds_cpp::SampleOrRequest variant);
 
-typedef struct cdds_request_wrapper
-{
-  cdds_request_header_t header;
-  void * data;
-} cdds_request_wrapper_t;
-
+/// Returns nullptr and sets the RMW error on failure
 struct sertype_rmw * create_sertype(
   const std::string type_name,
   bool is_request_header,
-  std::unique_ptr<rmw_cyclonedds_cpp::StructValueType> message_type_support);
+  const rosidl_message_type_support_t * type_supports);
 
 struct ddsi_serdata * serdata_rmw_from_serialized_message(
   const struct ddsi_sertype * typecmn,
   enum ddsi_serdata_kind kind,
   const void * raw, size_t size);
+
+#if CDDS_VERSION > CDDS_VERSION_0_10
+/// The encoding header of serialized data in a PSMX loan, there it is not part of the payload
+std::array<unsigned char, 4> serdata_rmw_psmx_cdr_header(const struct dds_psmx_metadata * md);
+#endif
 
 void create_msg_dds_dynamic_type(
   const char * type_support_identifier,

@@ -308,10 +308,16 @@ public:
     return (what == SampleOrKey::Sample) ? max_serialized_data_size : max_serialized_key_size;
   }
 
-  void serialize(void * dst, const void * src, SampleOrKey what) const override
+  size_t serialize(
+    void * dst, const void * src, SampleOrKey what, CdrHeader header) const override
   {
     SerializeCursor cursor(dst);
-    serialize_top_level(cursor, src, what);
+    if (header == CdrHeader::Include) {
+      serialize_top_level(cursor, src, what);
+    } else {
+      serialize_payload(cursor, src, what);
+    }
+    return cursor.offset();
   }
 
 protected:
@@ -336,6 +342,13 @@ protected:
   {
     put_rtps_header(dst);
     dst.rebase(+4);
+    serialize_payload(dst, src, what);
+    dst.rebase(-4);
+  }
+
+  template<typename WriteCursor>
+  void serialize_payload(WriteCursor & dst, const void * src, SampleOrKey what) const
+  {
     if (what == SampleOrKey::Sample && m_variant == SampleOrRequest::Request) {
       auto const request = static_cast<const cdds_request_wrapper_t *>(src);
       dst.put_bytes(&request->header.guid, sizeof(request->header.guid));
@@ -345,7 +358,6 @@ protected:
     if (what == SampleOrKey::Sample || m_root_value_type->has_keys()) {
       serialize(dst, src, m_root_value_type, what);
     }
-    dst.rebase(-4);
   }
 
   template<typename WriteCursor>

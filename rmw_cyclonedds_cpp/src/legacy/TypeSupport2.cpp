@@ -112,48 +112,6 @@ std::unique_ptr<StructValueType> make_message_value_type(const rosidl_message_ty
   }
 }
 
-std::pair<std::unique_ptr<StructValueType>, std::unique_ptr<StructValueType>>
-make_request_response_value_types(const rosidl_service_type_support_t * svc_ts)
-{
-  if (auto tsc =
-    get_service_typesupport_handle(
-      svc_ts,
-      TypeGeneratorInfo<TypeGenerator::ROSIDL_C>::get_identifier()))
-  {
-    auto typed =
-      static_cast<const TypeGeneratorInfo<TypeGenerator::ROSIDL_C>::MetaService *>(tsc->data);
-    return {
-      std::make_unique<ROSIDLC_StructValueType>(typed->request_members_),
-      std::make_unique<ROSIDLC_StructValueType>(typed->response_members_)
-    };
-  } else {
-    rcutils_error_string_t prev_error_string = rcutils_get_error_string();
-    rcutils_reset_error();
-
-    if (auto tscpp =
-      get_service_typesupport_handle(
-        svc_ts,
-        TypeGeneratorInfo<TypeGenerator::ROSIDL_Cpp>::get_identifier()))
-    {
-      auto typed =
-        static_cast<const TypeGeneratorInfo<TypeGenerator::ROSIDL_Cpp>::MetaService *>(tscpp->data);
-      return {
-        std::make_unique<ROSIDLCPP_StructValueType>(typed->request_members_),
-        std::make_unique<ROSIDLCPP_StructValueType>(typed->response_members_)
-      };
-    } else {
-      rcutils_error_string_t error_string = rcutils_get_error_string();
-      rcutils_reset_error();
-
-      throw std::runtime_error(
-              std::string("Service type support not from this implementation.  Got:\n") +
-              "    " + prev_error_string.str + "\n" +
-              "    " + error_string.str + "\n" +
-              "while fetching it");
-    }
-  }
-}
-
 ROSIDLC_StructValueType::ROSIDLC_StructValueType(
   const rosidl_typesupport_introspection_c__MessageMembers * impl)
 : impl{impl}, m_members{}, m_inner_value_types{}
