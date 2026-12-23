@@ -2,6 +2,23 @@
 Changelog for package rmw_cyclonedds_cpp
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Initialize sertype type_information/type_mapping (`#644 <https://github.com/ros2/rmw_cyclonedds/issues/644>`_) (`#645 <https://github.com/ros2/rmw_cyclonedds/issues/645>`_)
+  create_sertype() default-initializes sertype_rmw, which left
+  type_information and type_mapping indeterminate. They are only assigned
+  when dynamic_type_register() succeeds, but the sertype is used either
+  way, so a failure of dds_dynamic_type_register(),
+  dds_create_topic_descriptor() or construct_dds_dynamic_type() made the
+  typeid/typemap/typeinfo callbacks deserialize from, and
+  sertype_rmw_free() free, garbage pointers.
+  Initialize both members to {nullptr, 0} and report "no type
+  information" from the callbacks when they are empty, so the entity is
+  created without XTypes type information instead of crashing.
+  Co-authored-by: Claude Fable 5.2 <noreply@anthropic.com>
+  Co-authored-by: Alejandro Hernandez Cordero <ahcorde@gmail.com>
+* Contributors: Tomoya Fujita
+
 4.2.3 (2026-11-30)
 ------------------
 * Initialize ArrayValueType::m_is_self_contained (`#646 <https://github.com/ros2/rmw_cyclonedds/issues/646>`_)
