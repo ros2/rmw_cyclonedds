@@ -2,8 +2,8 @@
 Changelog for package rmw_cyclonedds_cpp
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+4.2.4 (2026-12-23)
+------------------
 * Initialize sertype type_information/type_mapping (`#644 <https://github.com/ros2/rmw_cyclonedds/issues/644>`_) (`#645 <https://github.com/ros2/rmw_cyclonedds/issues/645>`_)
   create_sertype() default-initializes sertype_rmw, which left
   type_information and type_mapping indeterminate. They are only assigned
