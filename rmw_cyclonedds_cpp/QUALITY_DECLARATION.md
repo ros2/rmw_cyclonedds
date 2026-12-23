@@ -137,6 +137,8 @@ Results of the nightly linter tests can be found [here](https://ci.ros2.org/view
 * `rmw_dds_common`: [QUALITY DECLARATION](https://github.com/ros2/rmw_dds_common/blob/master/rmw_dds_common/QUALITY_DECLARATION.md)
 * `rosidl_runtime_c`: [QUALITY DECLARATION](https://github.com/ros2/rosidl/blob/master/rosidl_runtime_c/QUALITY_DECLARATION.md)
 * `rosidl_runtime_cpp`: [QUALITY DECLARATION](https://github.com/ros2/rosidl/blob/master/rosidl_runtime_cpp/QUALITY_DECLARATION.md)
+* `rosidl_typesupport_fastrtps_c`: [QUALITY DECLARATION](https://github.com/ros2/rosidl_typesupport_fastrtps/blob/rolling/rosidl_typesupport_fastrtps_c/QUALITY_DECLARATION.md)
+* `rosidl_typesupport_fastrtps_cpp`: [QUALITY DECLARATION](https://github.com/ros2/rosidl_typesupport_fastrtps/blob/rolling/rosidl_typesupport_fastrtps_cpp/QUALITY_DECLARATION.md)
 * `rosidl_typesupport_introspection_c`: [QUALITY DECLARATION](https://github.com/ros2/rosidl/blob/master/rosidl_typesupport_introspection_c/QUALITY_DECLARATION.md)
 * `rosidl_typesupport_introspection_cpp`: [QUALITY DECLARATION](https://github.com/ros2/rosidl/blob/master/rosidl_typesupport_introspection_cpp/QUALITY_DECLARATION.md)
 * `tracetools`: [QUALITY DECLARATION](https://gitlab.com/ros-tracing/ros2_tracing/-/blob/master/tracetools/QUALITY_DECLARATION.md)
@@ -148,6 +150,7 @@ It also has several test dependencies, which do not affect the resulting quality
 
 `rmw_cyclonedds_cpp` has the following runtime non-ROS dependencies:
 * `cyclonedds`: Eclipse Cyclone DDS claims to be Quality Level 2. For more information, please refer to its [quality declaration document](https://github.com/eclipse-cyclonedds/cyclonedds/blob/releases/0.8.x/CYCLONEDDS_QUALITY_DECLARATION.md).
+* `fastcdr`: Used by the generated serialization code. For more information, please refer to its [quality declaration document](https://github.com/eProsima/Fast-CDR/blob/master/QUALITY.md).
 
 ## Platform Support [6]
 

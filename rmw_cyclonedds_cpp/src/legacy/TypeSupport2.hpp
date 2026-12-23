@@ -11,8 +11,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-#ifndef TYPESUPPORT2_HPP_
-#define TYPESUPPORT2_HPP_
+#ifndef LEGACY__TYPESUPPORT2_HPP_
+#define LEGACY__TYPESUPPORT2_HPP_
 
 #include <cassert>
 #include <functional>
@@ -31,6 +31,8 @@
 #include "rosidl_typesupport_introspection_cpp/identifier.hpp"
 #include "rosidl_typesupport_introspection_cpp/message_introspection.hpp"
 #include "rosidl_typesupport_introspection_cpp/service_introspection.hpp"
+
+#include "TypeInfo.hpp"
 
 namespace rmw_cyclonedds_cpp
 {
@@ -80,12 +82,6 @@ auto make_typed_span(const NativeType * m_data, size_t size)
 {
   return TypedSpan<NativeType>{m_data, size};
 }
-
-enum class TypeGenerator
-{
-  ROSIDL_C,
-  ROSIDL_Cpp,
-};
 
 template<TypeGenerator>
 struct TypeGeneratorInfo;
@@ -148,9 +144,6 @@ enum class ROSIDL_TypeKind : uint8_t
 
 class StructValueType;
 std::unique_ptr<StructValueType> make_message_value_type(const rosidl_message_type_support_t * mts);
-
-std::pair<std::unique_ptr<StructValueType>, std::unique_ptr<StructValueType>>
-make_request_response_value_types(const rosidl_service_type_support_t * svc);
 
 enum class EValueType
 {
@@ -741,4 +734,4 @@ auto AnyValueType::apply(UnaryFunction f)
 }
 
 }  // namespace rmw_cyclonedds_cpp
-#endif  // TYPESUPPORT2_HPP_
+#endif  // LEGACY__TYPESUPPORT2_HPP_

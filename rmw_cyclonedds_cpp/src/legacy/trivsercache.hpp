@@ -14,8 +14,8 @@
 
 // suppress definition of min/max macros on Windows.
 // TODO(dan@digilabs.io): Move this closer to where Windows.h/Windef.h is included
-#ifndef TRIVSERCACHE_HPP_
-#define TRIVSERCACHE_HPP_
+#ifndef LEGACY__TRIVSERCACHE_HPP_
+#define LEGACY__TRIVSERCACHE_HPP_
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -214,4 +214,4 @@ private:
 };
 }  // namespace rmw_cyclonedds_cpp
 
-#endif  // TRIVSERCACHE_HPP_
+#endif  // LEGACY__TRIVSERCACHE_HPP_

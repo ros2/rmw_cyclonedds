@@ -59,13 +59,17 @@
 #include "rmw/validate_namespace.h"
 #include "rmw/validate_node_name.h"
 
+#include "rosidl_typesupport_introspection_c/identifier.h"
+#include "rosidl_typesupport_introspection_c/message_introspection.h"
+#include "rosidl_typesupport_introspection_c/service_introspection.h"
+#include "rosidl_typesupport_introspection_cpp/identifier.hpp"
+#include "rosidl_typesupport_introspection_cpp/message_introspection.hpp"
+#include "rosidl_typesupport_introspection_cpp/service_introspection.hpp"
+
 #include "fallthrough_macro.hpp"
-#include "Serialization.hpp"
 #include "rcpputils/scope_exit.hpp"
 #include "rmw/impl/cpp/macros.hpp"
 #include "rmw/impl/cpp/key_value.hpp"
-
-#include "TypeSupport2.hpp"
 
 #include "rmw_version_test.hpp"
 
@@ -100,6 +104,7 @@
 #endif
 #include "serdata.hpp"
 #include "demangle.hpp"
+#include "identifier.hpp"
 
 #include "dyntype.hpp"
 #include "type_name.hpp"
@@ -131,7 +136,7 @@ using namespace std::literals::chrono_literals;
 
 using rmw_dds_common::msg::ParticipantEntitiesInfo;
 
-const char * const eclipse_cyclonedds_identifier = "rmw_cyclonedds_cpp";
+const char * const eclipse_cyclonedds_identifier = RMW_CYCLONEDDS_IDENTIFIER;
 const char * const eclipse_cyclonedds_serialization_format = "cdr";
 
 /* instance handles are unsigned 64-bit integers carefully constructed to be as close to uniformly
@@ -950,7 +955,7 @@ static void add_endpoint_to_graph_cache(
         reinterpret_cast<const uint8_t *>(userdata), userdata_size, type_hash))
     {
       RCUTILS_LOG_DEBUG_NAMED(
-        "rmw_cyclonedds_cpp",
+        eclipse_cyclonedds_identifier,
         "Failed to parse type hash for topic '%s' with type '%s' from USER_DATA '%*s'.",
         topic_name, type_name,
         static_cast<int>(userdata_size), reinterpret_cast<char *>(userdata));
@@ -1176,7 +1181,7 @@ static bool check_create_domain(dds_domainid_t did, rmw_discovery_options_t * di
       rmw_discovery_options_equal(discovery_options, &dom.discovery_options, &options_equal);
     if (RMW_RET_OK != rc) {
       RCUTILS_LOG_ERROR_NAMED(
-        "rmw_cyclonedds_cpp",
+        eclipse_cyclonedds_identifier,
         "check_create_domain: unable to check if discovery options are equal: %i",
         rc);
       return false;
@@ -1186,7 +1191,7 @@ static bool check_create_domain(dds_domainid_t did, rmw_discovery_options_t * di
       return true;
     } else {
       RCUTILS_LOG_ERROR_NAMED(
-        "rmw_cyclonedds_cpp",
+        eclipse_cyclonedds_identifier,
         "check_create_domain: attempt at creating nodes in the same domain with different "
         "discovery parameters");
       return false;
@@ -1216,7 +1221,7 @@ static bool check_create_domain(dds_domainid_t did, rmw_discovery_options_t * di
         disable_multicast = false;
         if (discovery_options->static_peers_count > 0) {
           RCUTILS_LOG_WARN_NAMED(
-            "rmw_cyclonedds_cpp",
+            eclipse_cyclonedds_identifier,
             "check_create_domain: %lu static peers were specified, but discovery is "
             "set to use the RMW implementation default, so these static peers will be ignored.",
             discovery_options->static_peers_count);
@@ -1235,7 +1240,7 @@ static bool check_create_domain(dds_domainid_t did, rmw_discovery_options_t * di
         disable_multicast = true;
         if (discovery_options->static_peers_count > 0) {
           RCUTILS_LOG_WARN_NAMED(
-            "rmw_cyclonedds_cpp",
+            eclipse_cyclonedds_identifier,
             "check_create_domain: %lu static peers were specified, but discovery is "
             "turned off, so these static peers will be ignored.",
             discovery_options->static_peers_count);
@@ -1313,7 +1318,7 @@ static bool check_create_domain(dds_domainid_t did, rmw_discovery_options_t * di
       return false;
     }
 
-    RCUTILS_LOG_DEBUG_NAMED("rmw_cyclonedds_cpp", "Config XML is %s", config.c_str());
+    RCUTILS_LOG_DEBUG_NAMED(eclipse_cyclonedds_identifier, "Config XML is %s", config.c_str());
 
     if ((dom.domain_handle = dds_create_domain(did, config.c_str())) < 0) {
       RMW_SET_ERROR_MSG_WITH_FORMAT_STRING(
@@ -1374,7 +1379,7 @@ rmw_ret_t configure_qos_for_security(
       "file:", security_options->security_root_path, &security_files) != RMW_RET_OK)
   {
     RCUTILS_LOG_INFO_NAMED(
-      "rmw_cyclonedds_cpp", "could not find all security files");
+      eclipse_cyclonedds_identifier, "could not find all security files");
     return RMW_RET_UNSUPPORTED;
   }
 
@@ -1450,7 +1455,7 @@ rmw_context_impl_s::init(rmw_init_options_t * options, size_t domain_id)
           rmem_max_file >> rmem_max;
           if (rmem_max < 8388608) {
             RCUTILS_LOG_WARN_NAMED(
-              "rmw_cyclonedds_cpp",
+              eclipse_cyclonedds_identifier,
               "system rmem_max (%zu) is lower than the recommended minimum of 8388608. "
               "Increase it: sudo sysctl -w net.core.rmem_max=8388608",
               rmem_max);
@@ -1753,9 +1758,16 @@ extern "C" rmw_ret_t rmw_init(const rmw_init_options_t * options, rmw_context_t 
 
   if (options->domain_id >= UINT32_MAX && options->domain_id != RMW_DEFAULT_DOMAIN_ID) {
     RCUTILS_LOG_ERROR_NAMED(
-      "rmw_cyclonedds_cpp", "rmw_init: domain id out of range");
+      eclipse_cyclonedds_identifier, "rmw_init: domain id out of range");
     return RMW_RET_INVALID_ARGUMENT;
   }
+
+#ifdef RMW_CYCLONEDDS_USE_LEGACY_SERIALIZER
+  RCUTILS_LOG_WARN_ONCE_NAMED(
+    eclipse_cyclonedds_identifier,
+    "rmw_cyclonedds_legacy_cpp is deprecated and will be removed, use rmw_cyclonedds_cpp instead. "
+    "Messages with wstring members are not compatible between the two.");
+#endif
 
   auto restore_context = rcpputils::make_scope_exit(
     [context]() {*context = rmw_get_zero_initialized_context();});
@@ -1960,21 +1972,18 @@ extern "C" rmw_ret_t rmw_serialize(
   rmw_serialized_message_t * serialized_message)
 {
   try {
-    auto message_value_type = rmw_cyclonedds_cpp::make_message_value_type(type_support);
-    auto writer = rmw_cyclonedds_cpp::make_cdr_writer(
-      message_value_type.get(),
-      rmw_cyclonedds_cpp::SampleOrRequest::Sample);
-    auto size = writer->get_serialized_size(ros_message, rmw_cyclonedds_cpp::SampleOrKey::Sample);
+    const auto serializer =
+      make_cdr_serializer(type_support, rmw_cyclonedds_cpp::SampleOrRequest::Sample);
+    const size_t size =
+      serializer->get_serialized_size(ros_message, rmw_cyclonedds_cpp::SampleOrKey::Sample);
     rmw_ret_t ret = rmw_serialized_message_resize(serialized_message, size);
     if (RMW_RET_OK != ret) {
       rmw_reset_error();
       RMW_SET_ERROR_MSG("rmw_serialize: failed to allocate space for message");
       return ret;
     }
-    writer->serialize(
-      serialized_message->buffer, ros_message,
-      rmw_cyclonedds_cpp::SampleOrKey::Sample);
-    serialized_message->buffer_length = size;
+    serialized_message->buffer_length = serializer->serialize(
+      serialized_message->buffer, size, ros_message, rmw_cyclonedds_cpp::SampleOrKey::Sample);
     return RMW_RET_OK;
   } catch (std::exception & e) {
     RMW_SET_ERROR_MSG_WITH_FORMAT_STRING("rmw_serialize: failed to serialize: %s", e.what());
@@ -1988,16 +1997,14 @@ extern "C" rmw_ret_t rmw_deserialize(
   void * ros_message)
 {
   try {
-    auto message_value_type = rmw_cyclonedds_cpp::make_message_value_type(type_support);
-    auto reader = rmw_cyclonedds_cpp::make_cdr_reader(
-      message_value_type.get(),
-      rmw_cyclonedds_cpp::SampleOrRequest::Sample);
-    reader->deserialize(
+    const auto serializer =
+      make_cdr_serializer(type_support, rmw_cyclonedds_cpp::SampleOrRequest::Sample);
+    serializer->deserialize(
       ros_message, serialized_message->buffer, serialized_message->buffer_length,
       rmw_cyclonedds_cpp::SampleOrKey::Sample);
     return RMW_RET_OK;
   } catch (std::exception & e) {
-    RMW_SET_ERROR_MSG_WITH_FORMAT_STRING("rmw_serialize: %s", e.what());
+    RMW_SET_ERROR_MSG_WITH_FORMAT_STRING("rmw_deserialize: %s", e.what());
   }
   return RMW_RET_ERROR;
 }
@@ -2377,7 +2384,7 @@ static dds_qos_t * create_readwrite_qos(
   std::string typehash_str;
   if (RMW_RET_OK != rmw_dds_common::encode_type_hash_for_user_data_qos(type_hash, typehash_str)) {
     RCUTILS_LOG_WARN_NAMED(
-      "rmw_cyclonedds_cpp",
+      eclipse_cyclonedds_identifier,
       "Failed to encode type hash for topic, will not distribute it in USER_DATA.");
     typehash_str.clear();
     // We've handled the error, so clear it out.
@@ -2555,19 +2562,18 @@ static CddsPublisher * create_cdds_publisher(
   if (type_name.empty()) {
     return nullptr;
   }
+  auto sertype = create_sertype(type_name, false, type_supports);
+  if (sertype == nullptr) {
+    return nullptr;
+  }
   CddsPublisher * pub = new CddsPublisher();
   dds_entity_t topic;
   dds_qos_t * qos;
 
   std::string fqtopic_name = make_fqtopic(ROS_TOPIC_PREFIX, topic_name, "", qos_policies);
-  auto message_type_support = rmw_cyclonedds_cpp::make_message_value_type(type_supports);
-  const bool is_self_contained = message_type_support->is_self_contained();
-  const size_t sample_size = message_type_support->sizeof_type();
+  const bool is_self_contained = sertype->type_info.is_self_contained;
+  const size_t sample_size = sertype->type_info.size_of;
 
-  auto sertype = create_sertype(
-    type_name,
-    false,
-    std::move(message_type_support));
   create_msg_dds_dynamic_type(
     type_support->typesupport_identifier, type_support->data, dds_ppant,
     sertype);
@@ -2617,7 +2623,8 @@ static CddsPublisher * create_cdds_publisher(
 
 fail_instance_handle:
   if (dds_delete(pub->enth) < 0) {
-    RCUTILS_LOG_ERROR_NAMED("rmw_cyclonedds_cpp", "failed to destroy writer during error handling");
+    RCUTILS_LOG_ERROR_NAMED(
+      eclipse_cyclonedds_identifier, "failed to destroy writer during error handling");
   }
 fail_writer:
   dds_delete_qos(qos);
@@ -2664,7 +2671,7 @@ static rmw_publisher_t * create_publisher(
     [pub]() {
       if (dds_delete(pub->enth) < 0) {
         RCUTILS_LOG_ERROR_NAMED(
-          "rmw_cyclonedds_cpp", "failed to delete writer during error handling");
+          eclipse_cyclonedds_identifier, "failed to delete writer during error handling");
       }
       delete pub;
     });
@@ -3068,18 +3075,17 @@ static CddsSubscription * create_cdds_subscription(
   if (type_name.empty()) {
     return nullptr;
   }
+  auto sertype = create_sertype(type_name, false, type_supports);
+  if (sertype == nullptr) {
+    return nullptr;
+  }
   CddsSubscription * sub = new CddsSubscription();
   dds_entity_t topic;
   dds_qos_t * qos;
 
   std::string fqtopic_name = make_fqtopic(ROS_TOPIC_PREFIX, topic_name, "", qos_policies);
-  auto message_type_support = rmw_cyclonedds_cpp::make_message_value_type(type_supports);
-  bool is_self_contained = message_type_support->is_self_contained();
+  const bool is_self_contained = sertype->type_info.is_self_contained;
 
-  auto sertype = create_sertype(
-    type_name,
-    false,
-    std::move(message_type_support));
   create_msg_dds_dynamic_type(
     type_support->typesupport_identifier, type_support->data, dds_ppant,
     sertype);
@@ -3111,7 +3117,7 @@ static CddsSubscription * create_cdds_subscription(
     goto fail_readcond;
   }
   dds_delete_listener(listener);
-  sub->type_supports = *type_support;
+  sub->type_supports = *type_supports;
 #if CDDS_VERSION == CDDS_VERSION_0_10
   sub->is_loaning_available = is_self_contained && dds_is_loan_available(sub->enth);
 #else
@@ -3127,7 +3133,8 @@ static CddsSubscription * create_cdds_subscription(
   return sub;
 fail_readcond:
   if (dds_delete(sub->enth) < 0) {
-    RCUTILS_LOG_ERROR_NAMED("rmw_cyclonedds_cpp", "failed to delete reader during error handling");
+    RCUTILS_LOG_ERROR_NAMED(
+      eclipse_cyclonedds_identifier, "failed to delete reader during error handling");
   }
 fail_reader:
   dds_delete_qos(qos);
@@ -3587,11 +3594,15 @@ static bool rmw_take_ser_int_from_shm(
   if (d->loan->metadata->sample_state != DDS_LOANED_SAMPLE_STATE_SERIALIZED_DATA) {
     return false;
   }
-  const size_t size = d->loan->metadata->sample_size;
+  const auto header = serdata_rmw_psmx_cdr_header(d->loan->metadata);
+  const size_t size = header.size() + d->loan->metadata->sample_size;
   if (rmw_serialized_message_resize(serialized_message, size) != RMW_RET_OK) {
     return false;
   }
-  std::memcpy(serialized_message->buffer, d->loan->sample_ptr, size);
+  std::memcpy(serialized_message->buffer, header.data(), header.size());
+  std::memcpy(
+    serialized_message->buffer + header.size(), d->loan->sample_ptr,
+    d->loan->metadata->sample_size);
   serialized_message->buffer_length = size;
   return true;
 }
@@ -5235,72 +5246,52 @@ static rmw_ret_t rmw_init_cs(
   const rosidl_type_hash_t * ser_type_hash;
   std::string ser_typehash_str;
 
-  std::unique_ptr<rmw_cyclonedds_cpp::StructValueType> pub_msg_ts, sub_msg_ts;
+  const rosidl_message_type_support_t * request_ts = type_supports->request_typesupport;
+  const rosidl_message_type_support_t * response_ts = type_supports->response_typesupport;
+  struct sertype_rmw * request_st = create_sertype(request_type_name, true, request_ts);
+  if (request_st == nullptr) {
+    return RMW_RET_ERROR;
+  }
+  struct sertype_rmw * response_st = create_sertype(response_type_name, true, response_ts);
+  if (response_st == nullptr) {
+    ddsi_sertype_unref(request_st);
+    return RMW_RET_ERROR;
+  }
+  create_req_dds_dynamic_type(
+    type_support->typesupport_identifier, type_support->data,
+    node->context->impl->ppant, request_st);
+  create_res_dds_dynamic_type(
+    type_support->typesupport_identifier, type_support->data,
+    node->context->impl->ppant, response_st);
   struct sertype_rmw * pub_st, * sub_st;
 
   dds_listener_t * listener = dds_create_listener(cb_data);
   dds_lset_data_available_arg(listener, dds_listener_callback, cb_data, false);
 
   if (is_service) {
-    std::tie(sub_msg_ts, pub_msg_ts) =
-      rmw_cyclonedds_cpp::make_request_response_value_types(type_supports);
-
-    sub_type_hash = type_supports->request_typesupport->get_type_hash_func(
-      type_supports->request_typesupport);
-    pub_type_hash = type_supports->response_typesupport->get_type_hash_func(
-      type_supports->response_typesupport);
+    pub_st = response_st;
+    sub_st = request_st;
+    sub_type_hash = request_ts->get_type_hash_func(request_ts);
+    pub_type_hash = response_ts->get_type_hash_func(response_ts);
     subtopic_name =
       make_fqtopic(ROS_SERVICE_REQUESTER_PREFIX, service_name, "Request", qos_policies);
     pubtopic_name = make_fqtopic(ROS_SERVICE_RESPONSE_PREFIX, service_name, "Reply", qos_policies);
-
-    pub_st = create_sertype(
-      response_type_name,
-      true,
-      std::move(pub_msg_ts));
-    create_res_dds_dynamic_type(
-      type_support->typesupport_identifier, type_support->data,
-      node->context->impl->ppant, pub_st);
-    sub_st = create_sertype(
-      request_type_name,
-      true,
-      std::move(sub_msg_ts));
-    create_req_dds_dynamic_type(
-      type_support->typesupport_identifier, type_support->data,
-      node->context->impl->ppant, sub_st);
   } else {
-    std::tie(pub_msg_ts, sub_msg_ts) =
-      rmw_cyclonedds_cpp::make_request_response_value_types(type_supports);
-
-    pub_type_hash = type_supports->request_typesupport->get_type_hash_func(
-      type_supports->request_typesupport);
-    sub_type_hash = type_supports->response_typesupport->get_type_hash_func(
-      type_supports->response_typesupport);
+    pub_st = request_st;
+    sub_st = response_st;
+    pub_type_hash = request_ts->get_type_hash_func(request_ts);
+    sub_type_hash = response_ts->get_type_hash_func(response_ts);
     pubtopic_name =
       make_fqtopic(ROS_SERVICE_REQUESTER_PREFIX, service_name, "Request", qos_policies);
     subtopic_name = make_fqtopic(ROS_SERVICE_RESPONSE_PREFIX, service_name, "Reply", qos_policies);
-
-    pub_st = create_sertype(
-      request_type_name,
-      true,
-      std::move(pub_msg_ts));
-    create_req_dds_dynamic_type(
-      type_support->typesupport_identifier, type_support->data,
-      node->context->impl->ppant, pub_st);
-    sub_st = create_sertype(
-      response_type_name,
-      true,
-      std::move(sub_msg_ts));
-    create_res_dds_dynamic_type(
-      type_support->typesupport_identifier, type_support->data,
-      node->context->impl->ppant, sub_st);
   }
 
   RCUTILS_LOG_DEBUG_NAMED(
-    "rmw_cyclonedds_cpp", "************ %s Details *********",
+    eclipse_cyclonedds_identifier, "************ %s Details *********",
     is_service ? "Service" : "Client");
-  RCUTILS_LOG_DEBUG_NAMED("rmw_cyclonedds_cpp", "Sub Topic %s", subtopic_name.c_str());
-  RCUTILS_LOG_DEBUG_NAMED("rmw_cyclonedds_cpp", "Pub Topic %s", pubtopic_name.c_str());
-  RCUTILS_LOG_DEBUG_NAMED("rmw_cyclonedds_cpp", "***********");
+  RCUTILS_LOG_DEBUG_NAMED(eclipse_cyclonedds_identifier, "Sub Topic %s", subtopic_name.c_str());
+  RCUTILS_LOG_DEBUG_NAMED(eclipse_cyclonedds_identifier, "Pub Topic %s", pubtopic_name.c_str());
+  RCUTILS_LOG_DEBUG_NAMED(eclipse_cyclonedds_identifier, "***********");
 
   dds_entity_t pubtopic, subtopic;
 
@@ -5328,7 +5319,7 @@ static rmw_ret_t rmw_init_cs(
       *ser_type_hash, ser_typehash_str))
   {
     RCUTILS_LOG_WARN_NAMED(
-      "rmw_cyclonedds_cpp",
+      eclipse_cyclonedds_identifier,
       "Failed to encode service type hash for service, will not distribute it in USER_DATA.");
     ser_typehash_str.clear();
     // We've handled the error, so clear it out.

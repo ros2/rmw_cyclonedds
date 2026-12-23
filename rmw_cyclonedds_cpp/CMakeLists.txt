@@ -25,6 +25,7 @@ find_package(ament_cmake_ros_core REQUIRED)
 find_package(rcutils REQUIRED)
 find_package(rcpputils REQUIRED)
 find_package(tracetools REQUIRED)
+find_package(fastcdr 2 REQUIRED CONFIG)
 
 find_package(CycloneDDS QUIET CONFIG)
 if(CycloneDDS_FOUND)
@@ -49,57 +50,29 @@ find_package(rmw REQUIRED)
 find_package(rmw_dds_common REQUIRED)
 find_package(rmw_security_common REQUIRED)
 find_package(rosidl_runtime_c REQUIRED)
+find_package(rosidl_typesupport_fastrtps_c REQUIRED)
+find_package(rosidl_typesupport_fastrtps_cpp REQUIRED)
 find_package(rosidl_typesupport_introspection_c REQUIRED)
 find_package(rosidl_typesupport_introspection_cpp REQUIRED)
 
+set(_dependencies
+  CycloneDDS
+  rcutils
+  rcpputils
+  rmw
+  rosidl_runtime_c
+  rmw_dds_common
+  rmw_security_common
+  rosidl_typesupport_introspection_c
+  rosidl_typesupport_introspection_cpp
+  tracetools)
 if(_cyclonedds_has_shm)
-  ament_export_dependencies(iceoryx_binding_c)
+  list(APPEND _dependencies iceoryx_binding_c)
 endif()
-ament_export_dependencies(CycloneDDS)
-ament_export_dependencies(rcutils)
-ament_export_dependencies(rcpputils)
-ament_export_dependencies(rmw)
-ament_export_dependencies(rosidl_runtime_c)
-ament_export_dependencies(rmw_dds_common)
-ament_export_dependencies(rmw_security_common)
-ament_export_dependencies(rosidl_typesupport_introspection_c)
-ament_export_dependencies(rosidl_typesupport_introspection_cpp)
-ament_export_dependencies(tracetools)
-
-add_library(rmw_cyclonedds_cpp
-  src/rmw_get_network_flow_endpoints.cpp
-  src/rmw_node.cpp
-  src/serdata.cpp
-  src/u16string.cpp
-  src/demangle.cpp
-  src/Serialization.cpp
-  src/TypeSupport2.cpp
-  src/type_name.cpp
-  src/dyntype.cpp
-  src/dyntype_helper.c)
+ament_export_dependencies(
+  ${_dependencies} fastcdr rosidl_typesupport_fastrtps_c rosidl_typesupport_fastrtps_cpp)
 
 configure_file("src/cdds_version.hpp.in" "src/cdds_version.hpp")
-target_include_directories(rmw_cyclonedds_cpp PRIVATE ${CMAKE_BINARY_DIR}/src)
-
-target_link_libraries(rmw_cyclonedds_cpp PUBLIC
-  rmw::rmw)
-
-target_link_libraries(rmw_cyclonedds_cpp PRIVATE
-  ament_cmake_ros_core::ament_ros_cxx_standard
-  CycloneDDS::ddsc
-  rcutils::rcutils
-  rcpputils::rcpputils
-  rmw_dds_common::rmw_dds_common_library
-  rmw_security_common::rmw_security_common_library
-  rosidl_typesupport_introspection_c::rosidl_typesupport_introspection_c
-  rosidl_typesupport_introspection_cpp::rosidl_typesupport_introspection_cpp
-  rosidl_runtime_c::rosidl_runtime_c
-  tracetools::tracetools
-)
-
-if(_cyclonedds_has_shm)
-  target_link_libraries(rmw_cyclonedds_cpp PRIVATE iceoryx_binding_c::iceoryx_binding_c)
-endif()
 
 if(CMAKE_GENERATOR_PLATFORM)
   set(TARGET_ARCH "${CMAKE_GENERATOR_PLATFORM}")
@@ -107,41 +80,166 @@ else()
   set(TARGET_ARCH "${CMAKE_SYSTEM_PROCESSOR}")
 endif()
 
-if(CMAKE_COMPILER_IS_GNUCXX AND TARGET_ARCH MATCHES "^(riscv|RISCV)64$")
-  # using GCC, libatomic is not automatically linked for RISC-V
-  target_link_libraries(rmw_cyclonedds_cpp PUBLIC -latomic)
-endif()
+# Build an RMW library. The libraries only differ in the serializer, that is passed as additional
+# sources. The target name is what users have to set RMW_IMPLEMENTATION to.
+function(add_rmw_cyclonedds_library target)
+  add_library(${target}
+    src/rmw_get_network_flow_endpoints.cpp
+    src/rmw_node.cpp
+    src/serdata.cpp
+    src/demangle.cpp
+    src/TypeInfo.cpp
+    src/type_name.cpp
+    src/dyntype.cpp
+    src/dyntype_helper.c
+    ${ARGN})
 
-configure_rmw_library(rmw_cyclonedds_cpp)
+  target_include_directories(${target} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_BINARY_DIR}/src)
 
-target_compile_definitions(${PROJECT_NAME}
-  PRIVATE
-    RMW_VERSION_MAJOR=${rmw_VERSION_MAJOR}
-    RMW_VERSION_MINOR=${rmw_VERSION_MINOR}
-    RMW_VERSION_PATCH=${rmw_VERSION_PATCH}
-)
+  target_link_libraries(${target} PUBLIC
+    rmw::rmw)
 
+  target_link_libraries(${target} PRIVATE
+    ament_cmake_ros_core::ament_ros_cxx_standard
+    CycloneDDS::ddsc
+    rcutils::rcutils
+    rcpputils::rcpputils
+    rmw_dds_common::rmw_dds_common_library
+    rmw_security_common::rmw_security_common_library
+    rosidl_typesupport_introspection_c::rosidl_typesupport_introspection_c
+    rosidl_typesupport_introspection_cpp::rosidl_typesupport_introspection_cpp
+    rosidl_runtime_c::rosidl_runtime_c
+    tracetools::tracetools
+  )
+
+  if(_cyclonedds_has_shm)
+    target_link_libraries(${target} PRIVATE iceoryx_binding_c::iceoryx_binding_c)
+  endif()
+
+  if(CMAKE_COMPILER_IS_GNUCXX AND TARGET_ARCH MATCHES "^(riscv|RISCV)64$")
+    # using GCC, libatomic is not automatically linked for RISC-V
+    target_link_libraries(${target} PUBLIC -latomic)
+  endif()
+
+  configure_rmw_library(${target})
+
+  target_compile_definitions(${target}
+    PRIVATE
+      RMW_CYCLONEDDS_IDENTIFIER="${target}"
+      RMW_VERSION_MAJOR=${rmw_VERSION_MAJOR}
+      RMW_VERSION_MINOR=${rmw_VERSION_MINOR}
+      RMW_VERSION_PATCH=${rmw_VERSION_PATCH}
+  )
+
+  # Every library has its own export set. They define the same symbols, so nobody may ever link
+  # more than one of them.
+  install(
+    TARGETS ${target}
+    EXPORT export_${target}
+    ARCHIVE DESTINATION lib
+    LIBRARY DESTINATION lib
+    RUNTIME DESTINATION bin
+  )
+endfunction()
+
+include(cmake/get_rmw_cyclonedds_output_filter.cmake)
+get_rmw_cyclonedds_output_filter(rmw_cyclonedds_output_patterns)
+
+# rmw_cyclonedds_cpp, uses the serialization code generated by rosidl_typesupport_fastrtps
+set(_fastrtps_serializer_libraries
+  fastcdr
+  rosidl_typesupport_fastrtps_c::rosidl_typesupport_fastrtps_c
+  rosidl_typesupport_fastrtps_cpp::rosidl_typesupport_fastrtps_cpp)
+add_rmw_cyclonedds_library(rmw_cyclonedds_cpp
+  src/FastrtpsCdrSerializer.cpp)
+target_link_libraries(rmw_cyclonedds_cpp PRIVATE ${_fastrtps_serializer_libraries})
 ament_export_targets(export_rmw_cyclonedds_cpp)
-
 register_rmw_implementation(
-  "c:rosidl_typesupport_introspection_c"
-  "cpp:rosidl_typesupport_introspection_cpp")
+  "c:rosidl_typesupport_fastrtps_c:rosidl_typesupport_introspection_c"
+  "cpp:rosidl_typesupport_fastrtps_cpp:rosidl_typesupport_introspection_cpp")
+ament_index_register_resource("rmw_output_patterns" CONTENT "${rmw_cyclonedds_output_patterns}")
+
+# rmw_cyclonedds_legacy_cpp, uses the serializer based on introspection. Deprecated.
+set(_legacy_serializer_sources
+  src/legacy/LegacyCdrSerializer.cpp
+  src/legacy/Serialization.cpp
+  src/legacy/TypeSupport2.cpp
+  src/legacy/u16string.cpp)
+add_rmw_cyclonedds_library(rmw_cyclonedds_legacy_cpp
+  ${_legacy_serializer_sources})
+target_compile_definitions(rmw_cyclonedds_legacy_cpp PRIVATE RMW_CYCLONEDDS_USE_LEGACY_SERIALIZER)
+
+# It is not a package of its own, but it has to look like one: others use the name of the RMW
+# implementation to look it up in the ament index and to call find_package. Everything that
+# register_rmw_implementation and ament_package would do is therefore done by hand.
+set(_legacy_resources
+  "rmw_typesupport_c=rosidl_typesupport_introspection_c"
+  "rmw_typesupport_cpp=rosidl_typesupport_introspection_cpp")
+foreach(_resource ${_legacy_resources})
+  string(REPLACE "=" ";" _resource "${_resource}")
+  list(GET _resource 0 _resource_type)
+  list(GET _resource 1 _resource_content)
+  ament_index_register_resource(${_resource_type}
+    PACKAGE_NAME rmw_cyclonedds_legacy_cpp CONTENT "${_resource_content}")
+endforeach()
+ament_index_register_resource("rmw_typesupport"
+  PACKAGE_NAME rmw_cyclonedds_legacy_cpp
+  CONTENT "rosidl_typesupport_introspection_c;rosidl_typesupport_introspection_cpp")
+ament_index_register_resource("rmw_output_patterns"
+  PACKAGE_NAME rmw_cyclonedds_legacy_cpp CONTENT "${rmw_cyclonedds_output_patterns}")
+
+include(CMakePackageConfigHelpers)
+set(_legacy_dependencies ${_dependencies})
+configure_file(
+  cmake/rmw_cyclonedds_legacy_cppConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/rmw_cyclonedds_legacy_cppConfig.cmake
+  @ONLY)
+ament_package_xml()
+write_basic_package_version_file(
+  ${CMAKE_CURRENT_BINARY_DIR}/rmw_cyclonedds_legacy_cppConfig-version.cmake
+  VERSION ${${PROJECT_NAME}_VERSION}
+  COMPATIBILITY AnyNewerVersion)
+install(
+  FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/rmw_cyclonedds_legacy_cppConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/rmw_cyclonedds_legacy_cppConfig-version.cmake
+  DESTINATION share/rmw_cyclonedds_legacy_cpp/cmake)
+install(
+  EXPORT export_rmw_cyclonedds_legacy_cpp
+  NAMESPACE rmw_cyclonedds_legacy_cpp::
+  DESTINATION share/rmw_cyclonedds_legacy_cpp/cmake)
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+  find_package(sensor_msgs REQUIRED)
+  find_package(test_msgs REQUIRED)
+
+  # Contains both serializers in order to compare them
+  ament_add_gtest(test_cdr_serializer
+    test/test_cdr_serializer.cpp
+    src/TypeInfo.cpp
+    src/FastrtpsCdrSerializer.cpp
+    ${_legacy_serializer_sources})
+  if(TARGET test_cdr_serializer)
+    target_include_directories(test_cdr_serializer PRIVATE src)
+    target_link_libraries(test_cdr_serializer
+      ament_cmake_ros_core::ament_ros_cxx_standard
+      CycloneDDS::ddsc
+      ${_fastrtps_serializer_libraries}
+      rcutils::rcutils
+      rcpputils::rcpputils
+      rmw::rmw
+      rosidl_runtime_c::rosidl_runtime_c
+      rosidl_typesupport_introspection_c::rosidl_typesupport_introspection_c
+      rosidl_typesupport_introspection_cpp::rosidl_typesupport_introspection_cpp
+      ${sensor_msgs_TARGETS}
+      ${test_msgs_TARGETS})
+  endif()
 endif()
 
 ament_package()
-
-install(
-  TARGETS rmw_cyclonedds_cpp
-  EXPORT export_rmw_cyclonedds_cpp
-  ARCHIVE DESTINATION lib
-  LIBRARY DESTINATION lib
-  RUNTIME DESTINATION bin
-)
-
-include(cmake/get_rmw_cyclonedds_output_filter.cmake)
-get_rmw_cyclonedds_output_filter(rmw_cyclonedds_output_patterns)
-ament_index_register_resource("rmw_output_patterns" CONTENT "${rmw_cyclonedds_output_patterns}")
