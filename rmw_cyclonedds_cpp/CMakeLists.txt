@@ -130,6 +130,18 @@ register_rmw_implementation(
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+  # The demangle helpers are not exported from the library, so build them into the test.
+  ament_add_gtest(test_demangle test/test_demangle.cpp src/demangle.cpp)
+  if(TARGET test_demangle)
+    target_include_directories(test_demangle PRIVATE src)
+    target_link_libraries(test_demangle
+      ament_cmake_ros_core::ament_ros_cxx_standard
+      rcpputils::rcpputils
+      rcutils::rcutils
+      rmw::rmw)
+  endif()
 endif()
 
 ament_package()
