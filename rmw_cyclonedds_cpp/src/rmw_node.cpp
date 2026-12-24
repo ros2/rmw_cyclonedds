@@ -31,6 +31,7 @@
 #include <vector>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <regex>
 #include <limits>
@@ -1652,16 +1653,13 @@ template<typename entityT>
 static void * init_and_alloc_sample(
   entityT & entity, const uint32_t sample_size, const bool alloc_on_heap = false)
 {
-  // initialise the data allocator
 #if CDDS_VERSION == CDDS_VERSION_0_10
+  // initialise the data allocator for a loan on the heap.
+  // the data allocator of a publisher is shared by all of its outstanding loans,
+  // so it is initialized once in create_cdds_publisher() and not for each loan here.
   if (alloc_on_heap) {
     if (dds_data_allocator_init_heap(&entity->data_allocator) != DDS_RETCODE_OK) {
       RMW_SET_ERROR_MSG("Reader data allocator initialization failed for heap");
-      return nullptr;
-    }
-  } else {
-    if (dds_data_allocator_init(entity->enth, &entity->data_allocator) != DDS_RETCODE_OK) {
-      RMW_SET_ERROR_MSG("Writer allocator initialisation failed");
       return nullptr;
     }
   }
@@ -1715,10 +1713,14 @@ static rmw_ret_t fini_and_free_sample(entityT & entity, void * loaned_message)
     RMW_SET_ERROR_MSG("Failed to free the loaned message");
     return RMW_RET_ERROR;
   }
-  // fini the allocator
-  if (dds_data_allocator_fini(&entity->data_allocator) != DDS_RETCODE_OK) {
-    RMW_SET_ERROR_MSG("Failed to fini data allocator");
-    return RMW_RET_ERROR;
+  // fini the allocator of a subscription, which is initialized for each loan.
+  // the data allocator of a publisher is still used by its other outstanding loans,
+  // so it is finalized only when the publisher is destroyed.
+  if constexpr (std::is_same_v<entityT, CddsSubscription *>) {
+    if (dds_data_allocator_fini(&entity->data_allocator) != DDS_RETCODE_OK) {
+      RMW_SET_ERROR_MSG("Failed to fini data allocator");
+      return RMW_RET_ERROR;
+    }
   }
 #else
   if (dds_return_loan(entity->enth, &loaned_message, 1) != DDS_RETCODE_OK) {
@@ -2602,6 +2604,12 @@ static CddsPublisher * create_cdds_publisher(
   pub->type_supports = *type_supports;
 #if CDDS_VERSION == CDDS_VERSION_0_10
   pub->is_loaning_available = is_self_contained && dds_is_loan_available(pub->enth);
+  // all outstanding loans of this publisher share the data allocator,
+  // so it lives as long as the writer and is finalized in destroy_publisher().
+  if (dds_data_allocator_init(pub->enth, &pub->data_allocator) != DDS_RETCODE_OK) {
+    RMW_SET_ERROR_MSG("failed to initialize data allocator for writer");
+    goto fail_instance_handle;
+  }
 #else
   // Some form of loaning is always possible, but the exact behaviour depends on type and
   // whether or not Iceoryx can be used.  I'm not sure to what the expectations are
@@ -2662,6 +2670,12 @@ static rmw_publisher_t * create_publisher(
   }
   auto cleanup_cdds_publisher = rcpputils::make_scope_exit(
     [pub]() {
+#if CDDS_VERSION == CDDS_VERSION_0_10
+      if (dds_data_allocator_fini(&pub->data_allocator) != DDS_RETCODE_OK) {
+        RCUTILS_LOG_ERROR_NAMED(
+          "rmw_cyclonedds_cpp", "failed to fini data allocator during error handling");
+      }
+#endif
       if (dds_delete(pub->enth) < 0) {
         RCUTILS_LOG_ERROR_NAMED(
           "rmw_cyclonedds_cpp", "failed to delete writer during error handling");
@@ -2986,9 +3000,19 @@ static rmw_ret_t destroy_publisher(rmw_publisher_t * publisher)
   rmw_ret_t ret = RMW_RET_OK;
   auto pub = static_cast<CddsPublisher *>(publisher->data);
   if (pub != nullptr) {
-    if (dds_delete(pub->enth) < 0) {
-      RMW_SET_ERROR_MSG("failed to delete writer");
+#if CDDS_VERSION == CDDS_VERSION_0_10
+    if (dds_data_allocator_fini(&pub->data_allocator) != DDS_RETCODE_OK) {
+      RMW_SET_ERROR_MSG("failed to fini data allocator");
       ret = RMW_RET_ERROR;
+    }
+#endif
+    if (dds_delete(pub->enth) < 0) {
+      if (RMW_RET_OK == ret) {
+        RMW_SET_ERROR_MSG("failed to delete writer");
+        ret = RMW_RET_ERROR;
+      } else {
+        RMW_SAFE_FWRITE_TO_STDERR("failed to delete writer\n");
+      }
     }
     delete pub;
   }
